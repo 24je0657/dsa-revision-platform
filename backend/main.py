@@ -2,7 +2,6 @@ from fastapi import FastAPI, Depends, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
 
-import random
 import re
 from schemas import ProblemCreate
 
@@ -40,6 +39,10 @@ from auth import (
     get_current_user_optional,
 )
 
+from scheduling import next_interval
+
+SOLVED_VERDICTS = ("Good", "Easy", "Accepted","Hard")
+
 
 app = FastAPI()
 
@@ -76,74 +79,51 @@ def get_problem(slug: str, db: Session = Depends(get_db)):
 
 
 
-def update_progress(db: Session, user_id: int, problem_id: int, verdict: str):
+def update_progress(db: Session, user_id: int, problem_id: int, rating: str | None):
     progress = (
         db.query(ProgressDB)
         .filter(ProgressDB.user_id == user_id, ProgressDB.problem_id == problem_id)
         .first()
     )
 
-    now = datetime.now(timezone.utc)
-
     if progress is None:
-        interval = 1
-        progress = ProgressDB(
-            user_id=user_id,
-            problem_id=problem_id,
-            last_attempted=now,
-            interval_days=interval,
-            next_review_due=now + timedelta(days=interval),
-        )
+        progress = ProgressDB(user_id=user_id, problem_id=problem_id, interval_days=1)
         db.add(progress)
-    else:
-        if verdict == "Accepted":
-            progress.interval_days = progress.interval_days * 2
-        else:
-            progress.interval_days = 1
+    elif rating is None:
+        return  # an imported solution never reschedules an existing review
 
-        progress.last_attempted = now
-        progress.next_review_due = now + timedelta(days=progress.interval_days)
+    if rating is not None:
+        progress.interval_days = next_interval(progress.interval_days, rating)
 
+    now = datetime.now(timezone.utc)
+    progress.last_attempted = now
+    progress.next_review_due = now + timedelta(days=progress.interval_days)
     db.commit()
+
 @app.post("/submissions", response_model=SubmissionResult)
 def create_submission(
     submission: SubmissionCreate,
     db: Session = Depends(get_db),
     current_user: UserDB = Depends(get_current_user),
 ):
-    problem = (
-        db.query(ProblemDB)
-        .filter(ProblemDB.id == submission.problem_id)
-        .first()
-    )
-
+    problem = db.query(ProblemDB).filter(ProblemDB.id == submission.problem_id).first()
     if not problem:
-        raise HTTPException(
-            status_code=404,
-            detail="Problem not found"
-        )
-
-    verdict = random.choice(["Accepted", "Wrong Answer"])
+        raise HTTPException(status_code=404, detail="Problem not found")
 
     db_submission = SubmissionDB(
         problem_id=submission.problem_id,
         user_id=current_user.id,
         code=submission.code,
         language=submission.language,
-        verdict=verdict,
+        verdict=submission.rating.capitalize(),
     )
-
     db.add(db_submission)
     db.commit()
     db.refresh(db_submission)
-    update_progress(
-        db,
-        current_user.id,
-        submission.problem_id,
-        verdict,
-    )
 
+    update_progress(db, current_user.id, submission.problem_id, submission.rating)
     return db_submission
+
 @app.get(
     "/problems/{slug}/submissions",
     response_model=list[SubmissionResult]
@@ -274,7 +254,7 @@ def get_topic_analytics(
     accepted_rows = (
         db.query(SubmissionDB.problem_id, ProblemDB.topic)
         .join(ProblemDB, SubmissionDB.problem_id == ProblemDB.id)
-        .filter(SubmissionDB.user_id == current_user.id, SubmissionDB.verdict == "Accepted")
+        .filter(SubmissionDB.user_id == current_user.id, SubmissionDB.verdict.in_(SOLVED_VERDICTS))
         .distinct()
         .all()
     )
@@ -396,7 +376,7 @@ def create_problem(
             db,
             current_user.id,
             db_problem.id,
-            "Imported",
+            None,
         )
 
     # 7. Commit all changes as one transaction.

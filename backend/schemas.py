@@ -2,6 +2,14 @@ from datetime import datetime
 
 from pydantic import BaseModel
 
+from typing import Literal
+
+class SubmissionCreate(BaseModel):
+    problem_id: int
+    code: str
+    language: str
+    rating: Literal["again", "hard", "good", "easy"]
+
 
 class Problem(BaseModel):
     id: int
@@ -14,10 +22,7 @@ class Problem(BaseModel):
     leetcode_url: str | None = None
 
 
-class SubmissionCreate(BaseModel):
-    problem_id: int
-    code: str
-    language: str
+
 
 
 class SubmissionResult(BaseModel):

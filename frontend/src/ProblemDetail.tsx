@@ -4,8 +4,16 @@ import Editor from '@monaco-editor/react'
 import type { Problem, SubmissionResult } from './data'
 import { useAuth } from './AuthContext'
 import { API_URL } from './api'
-import { getDifficultyColor } from './utils'
+import { getDifficultyColor, getVerdictColor} from './utils'
 import Loading from './Loading'
+
+
+const RATINGS = [
+  { value: 'again', label: 'Again', className: 'border-weak/40 text-weak hover:bg-weak/10' },
+  { value: 'hard', label: 'Hard', className: 'border-practice/40 text-practice hover:bg-practice/10' },
+  { value: 'good', label: 'Good', className: 'border-strong/40 text-strong hover:bg-strong/10' },
+  { value: 'easy', label: 'Easy', className: 'border-accent/40 text-accent hover:bg-accent/10' },
+]
 
 function ProblemDetail() {
   const { slug } = useParams()
@@ -91,7 +99,7 @@ function ProblemDetail() {
       .catch(() => setRelated([]))
   }, [problem, token])
 
-  async function handleSubmit() {
+  async function handleSubmit(rating : string) {
     if (!token) {
       return
     }
@@ -110,6 +118,7 @@ function ProblemDetail() {
           problem_id: problem!.id,
           code: code,
           language: language,
+          rating,
         }),
       })
 
@@ -305,13 +314,22 @@ function ProblemDetail() {
         </div>
 
         <div className="mt-4 flex items-center gap-4">
-          <button
-            onClick={handleSubmit}
-            disabled={submitting || !token}
-            className="rounded-md bg-accent px-5 py-2.5 text-sm font-medium text-bg transition-all hover:-translate-y-0.5 hover:opacity-90 focus:outline-none focus:ring-2 focus:ring-accent disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            {submitting ? 'Submitting…' : 'Submit'}
-          </button>
+          <div className="mt-4">
+            <p className="text-sm text-muted">Without peeking at your old solution, how did it go?</p>
+            <div className="mt-2 flex flex-wrap gap-2">
+              {RATINGS.map((r) => (
+                <button
+                  key={r.value}
+                  onClick={() => handleSubmit(r.value)}
+                  disabled={submitting || !token}
+                  className={`px-4 py-2 rounded-md border font-mono text-sm disabled:opacity-40 transition-colors ${r.className}`}
+                >
+                  {r.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
 
           {!token && (
             <p className="text-sm text-muted">
@@ -331,9 +349,7 @@ function ProblemDetail() {
             <p
               aria-live="polite"
               className={`font-mono text-sm font-medium ${
-                verdict === 'Accepted'
-                  ? 'text-strong'
-                  : 'text-weak'
+                getVerdictColor(verdict)
               }`}
             >
               verdict: {verdict}
@@ -379,9 +395,7 @@ function ProblemDetail() {
 
                 <span
                   className={`font-mono text-xs font-medium ${
-                    s.verdict === 'Accepted'
-                      ? 'text-strong'
-                      : 'text-weak'
+                    getVerdictColor(s.verdict)
                   }`}
                 >
                   {s.verdict}

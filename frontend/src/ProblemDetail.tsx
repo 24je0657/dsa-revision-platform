@@ -57,11 +57,12 @@ function ProblemDetail() {
   }, [slug])
 
   const fetchSubmissions = async () => {
-    if (!problem) return
+    if (!problem || !token) return
 
     try {
       const res = await fetch(
-        `${API_URL}/problems/${problem.slug}/submissions`
+        `${API_URL}/problems/${problem.slug}/submissions`,
+        {headers: { Authorization: `Bearer ${token}` }}
       )
 
       if (!res.ok) {
